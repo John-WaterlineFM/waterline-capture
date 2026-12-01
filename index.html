@@ -864,6 +864,8 @@ body.t-li .si-tide .ln{stroke:var(--accent)}
 .si-eye svg{width:20px;height:20px}
 .si-err{display:flex;gap:8px;align-items:flex-start;font:500 12px/1.4 'DM Sans';color:var(--text);margin-top:8px}
 .si-err svg{width:16px;height:16px}
+.si-err.si-say15{font:400 15px/1.6 'DM Sans';margin-top:0}
+.si-err.si-say15 svg{width:20px;height:20px;margin-top:2px;flex:none}
 .si .note{margin:0}
 .si .note b{color:var(--text);font-weight:500}
 .si-g12{height:12px}.si-g16{height:16px}.si-g24{height:24px}
@@ -1889,6 +1891,15 @@ function b64(blob){ return new Promise((ok,no)=>{ const r=new FileReader(); r.on
 // A set-up link is ?relay=<address>&code=<site code>, until the desk requires sign-in. The link at the end of Google's
 // "set your password" email is ?relay=<address> alone (DEC-0408): the phone then asks the person to sign in. Either is
 // kept, then taken out of the address bar. A phone already signed in keeps its sign-in.
+// The link in a "set your password" or reset email opens this page itself (DEC-0530): ?mode=resetPassword&oobCode=…, with
+// the page's own ?relay= link inside continueUrl. The code is kept in memory for Choose a Password and taken out of the
+// address bar at once, so it is not left in the history.
+let _pwCode='';
+function takeActionLink(){
+  try{ const q=new URL(location.href).searchParams; if(q.get('mode')!=='resetPassword'||!q.get('oobCode')) return;
+    _pwCode=q.get('oobCode'); const cu=q.get('continueUrl'); if(cu) takeSetupLink(cu);
+    history.replaceState(null,'',location.pathname); }catch(e){}
+}
 function takeSetupLink(href){
   try{ const q=new URL(href,location.href).searchParams, relay=q.get('relay'), code=q.get('code');
     if(!relay||!/^https:\/\/script\.google\.com\//.test(relay)&&!/^http:\/\/localhost[:\/]/.test(relay)) return false;
@@ -1905,6 +1916,7 @@ function signedOutHere(why){
   fbAuth().then(a=>a.signOut()).catch(()=>{}).then(()=>location.reload());
 }
 function relayStore(){
+  takeActionLink();
   if(takeSetupLink(location.href)) history.replaceState(null,'',location.pathname);
   let r=null; try{ r=JSON.parse(localStorage.getItem('wl_relay')||'null'); }catch(e){}
   if(!r||!r.url) return null;
@@ -1936,7 +1948,16 @@ function relayStore(){
       try{ const me=await post({op:'me',self:r.url,idToken:await a.currentUser.getIdToken(),ua:phoneKind()});
         localStorage.setItem('wl_relay',JSON.stringify(r)); localStorage.removeItem('wl_out'); return me; }
       catch(e){ r=was; await a.signOut().catch(()=>{}); throw e; } },
-    resetPassword:async email=>{ const a=await fbAuth(); await a.sendPasswordResetEmail(email); },
+    // A reset asked for here ends on this page with the relay's address, as an invite does.
+    resetPassword:async email=>{ const a=await fbAuth();
+      try{ await a.sendPasswordResetEmail(email,{url:location.origin+location.pathname+'?relay='+encodeURIComponent(r.url)}); }
+      catch(e){ if(!/continue-uri/.test(String(e&&e.code))) throw e; await a.sendPasswordResetEmail(email); } },
+    // Checks a link's code and says whose account it is. Nothing is used up by it.
+    pwLink:async code=>{ const a=await fbAuth(); return a.verifyPasswordResetCode(code); },
+    // The shortest password the site takes: read from the sign-in service, its one home, never kept here.
+    pwMin:async()=>{ try{ const c=await post({op:'config'}), res=await fetch('https://identitytoolkit.googleapis.com/v2/passwordPolicy?key='+encodeURIComponent(c.config.apiKey)), j=await res.json();
+      return Math.max(PW_FLOOR,Number(j.customStrengthOptions&&j.customStrengthOptions.minPasswordLength)||0); }catch(e){ return PW_FLOOR; } },
+    pwSet:async(code,pw)=>{ const a=await fbAuth(); await a.confirmPasswordReset(code,pw); },
     account:async()=>null,
     add:async(path,blob,sig)=>{ await call({op:'add',path:path,type:blob.type||'',data:await b64(blob)},sig); },
     // Alerts (DEC-0344): pushConfig, pushRegister and pushTest, as the relay names them.
@@ -2104,7 +2125,7 @@ function wlBack(){
   if(st.sheet){ st.sheet=false; render(); return; }
   if(st.screen==='flush'&&F&&(F.open||F.editing)){ F.open=null; F.editing=null; F.ed=null; flKeep(); render(); return; }
   const bk=app.querySelector('.ztop [aria-label="Back"]');
-  if(st.screen!=='due'&&['start','setup','signin','who','whopos','whotype'].indexOf(st.screen)<0){ if(bk) bk.click(); else go('due'); return; }
+  if(st.screen!=='due'&&['start','setup','signin','setpw','who','whopos','whotype'].indexOf(st.screen)<0){ if(bk) bk.click(); else go('due'); return; }
   if(st.screen==='due'&&Date.now()-_wlLeave>2500){ _wlLeave=Date.now(); toast('Press Back again to leave Waterline.'); return; }
   // Leaving: back past every entry still in hand, and the one under the app.
   try{ const n=_wlDepth+1; _wlDepth=0; history.go(-n); }catch(e){}
@@ -2322,7 +2343,7 @@ function render(){
   if(st.screen!=='job'&&_play.a){ _play.a.pause(); _play={}; }
   // The conversation keeps its place from the foot (P6); a job opened, or a message sent, shows its newest entry.
   const jid=st.screen==='job'&&st.form?st.form.id:'', tw0=app.querySelector('.jb'), twSame=!!tw0&&st.twFor===jid, twY=twSame?tw0.scrollTop:0, twFoot=!!st.twEnd||(twSame&&tw0.scrollTop>0&&tw0.scrollHeight-tw0.scrollTop-tw0.clientHeight<40); st.twEnd=false; st.twFor=jid;
-  const f={start:vStart,setup:vSetup,signin:vSignin,who:vWho,whopos:vWhoPos,whotype:vWhoType,due:vDue,jobs:vJobs,me:vMe,line:vLine,job:vJob,missed:vMissed,walkinfo:vWalkInfo,fault:vFault,hazard:vHazard,proof:vProof,reading:vReading,flush:vFlush,pest:vPest,sighting:vSighting,rounds:vRounds,walk:vWalk,walks:vWalks,walkrec:vWalkRec,unscan:vUnscan,signoff:vSignoff,msgs:vMsgs,chat:vChat,chatinfo:vChatInfo,chatgroup:vChatGroup}[st.screen]||vDue;
+  const f={start:vStart,setup:vSetup,signin:vSignin,setpw:vSetPw,who:vWho,whopos:vWhoPos,whotype:vWhoType,due:vDue,jobs:vJobs,me:vMe,line:vLine,job:vJob,missed:vMissed,walkinfo:vWalkInfo,fault:vFault,hazard:vHazard,proof:vProof,reading:vReading,flush:vFlush,pest:vPest,sighting:vSighting,rounds:vRounds,walk:vWalk,walks:vWalks,walkrec:vWalkRec,unscan:vUnscan,signoff:vSignoff,msgs:vMsgs,chat:vChat,chatinfo:vChatInfo,chatgroup:vChatGroup}[st.screen]||vDue;
   app.innerHTML=f();
   if(st.sheet){ const sh={leave:leaveSheet,jpvisit:jpVisitSheet,jpclose:jpCloseSheet,jobs:jobsSheet,jflag:jFlagSheet,jdone:vFinish,jstop:jStopSheet,jpause:jPauseSheet,jassign:jAssignSheet,jmore:jMoreSheet,jkinds:jKindSheet,jmsg:jMsgSheet,jedit:jEditSheet,jdel:jDelSheet,take5:vTake5,whosin:whoSheet,jsort:jSortSheet,jpermit:jPermitSheet,jreview:jReviewSheet,jparts:jPartsSheet,readers:readersSheet,cmsg:cMsgSheet,cedit:cEditSheet,cdel:cDelSheet,chatpick:chatPickSheet,attach:attachSheet}[st.sheet]; app.insertAdjacentHTML('beforeend',sh?sh():sheet()); }
   if(st.pv) app.insertAdjacentHTML('beforeend',vPhoto());
@@ -2451,14 +2472,14 @@ function vSignin(){
     +(e.email?siErr('email-err',e.email):'')+'</div><div class="si-g16"></div>'
     +'<button class="btn p" data-act="signinNext">Continue</button>';
   // The email stays in view, named as the account being checked (rule 2); the reset sits on the password's row (4.7).
-  else h+='<span class="si-lab" style="margin-bottom:0">Signing in as</span><div class="si-who"><span class="e">'+esc(F.email)+'</span><button class="lnk" data-act="signinChange"'+busy+'>Change</button></div>'
-    +'<input type="email" autocomplete="username" value="'+esc(F.email)+'" hidden>'
-    +'<div class="si-g12"></div><div'+(e.pw?' class="bad"':'')+'><div class="si-lrow"><label class="si-lab" for="pw">Password</label><button class="lnk" data-act="pwReset"'+busy+'>'+(F.busy==='reset'?'Sending…':F.sent?'Send It Again':'Reset My Password')+'</button></div>'
-    +'<div class="si-box"><input id="pw" type="'+(F.show?'text':'password')+'" autocomplete="current-password" value="'+esc(F.pw||'')+'" data-in="pw"'+(e.pw?' aria-invalid="true" aria-describedby="pw-err"':'')+'>'
+  else h+='<form id="signin"><span class="si-lab" style="margin-bottom:0">Signing in as</span><div class="si-who"><span class="e">'+esc(F.email)+'</span><button class="lnk" data-act="signinChange"'+busy+'>Change</button></div>'
+    +'<input type="email" name="username" autocomplete="username" value="'+esc(F.email)+'" hidden>'
+    +'<div class="si-g12"></div><div'+(e.pw?' class="bad"':'')+'><div class="si-lrow"><label class="si-lab" for="pw">Password</label><button type="button" class="lnk" data-act="pwReset"'+busy+'>'+(F.busy==='reset'?'Sending…':F.sent?'Send It Again':'Reset My Password')+'</button></div>'
+    +'<div class="si-box"><input id="pw" name="password" type="'+(F.show?'text':'password')+'" autocomplete="current-password" value="'+esc(F.pw||'')+'" data-in="pw"'+(e.pw?' aria-invalid="true" aria-describedby="pw-err"':'')+'>'
     +'<button class="si-eye" data-act="pwShow" aria-controls="pw" aria-pressed="'+!!F.show+'">'+I.eye+(F.show?'Hide':'Show')+'</button></div>'
     +(e.pw?siErr('pw-err',e.pw):'')+'</div>'
-    +(F.sent?'<div class="si-g16"></div><div class="note" role="status"><span class="eb">Email sent</span>A link to reset your password is on its way to <b>'+esc(F.sent)+'</b>. Open it on this phone.</div>':'')
-    +'<div class="si-g16"></div><button class="btn p" data-act="signinGo"'+busy+'>'+(F.busy==='in'?'Signing In…':'Sign In')+'</button>';
+    +(F.sent?'<div class="si-g16"></div><div class="note" role="status"><span class="eb">Email sent</span>A link to reset your password is on its way to <b>'+esc(F.sent)+'</b>. Open it on this phone. It can take a few minutes. Look in Junk or Spam before you send it again.</div>':'')
+    +'<div class="si-g16"></div><button class="btn p" data-act="signinGo"'+busy+'>'+(F.busy==='in'?'Signing In…':'Sign In')+'</button></form>';
   return h+'</div></div>';
 }
 // What went wrong, as the person needs it (Design 8.5, 9.11; DEC-0409 rule 5): three problem screens, each with one thing
@@ -2504,6 +2525,62 @@ async function signinGo(){
   let me; try{ me=await STORE.signIn(email,pw); }
   catch(e){ F.busy=false; F.err=signinWhy(e); if(F.err.email) F.step=1; render(); const i=document.getElementById(F.err.email?'email':'pw'); if(i) i.focus(); return; }
   whoPut({name:me.name,pos:me.pos,pid:me.pid,keep:true}); ls.set('wl_mgr',!!me.mgr);
+  await keepPassword(email,pw);
+  location.reload();
+}
+// Asks the phone to keep the password against this page, where its browser can; the form's own fields ask the rest.
+// It never holds the page for more than a moment.
+function keepPassword(email,pw){
+  return Promise.race([new Promise(ok=>setTimeout(ok,1500)),(async()=>{ try{ if(window.PasswordCredential&&navigator.credentials&&navigator.credentials.store)
+    await navigator.credentials.store(new PasswordCredential({id:email,password:pw})); }catch(e){} })()]);
+}
+// ── Choose a password (DEC-0530; Work 015 plan, SA item 9) ────────────────────────────────────
+// The link in the invite or reset email opens here. The link is checked first, which uses nothing up and says whose
+// account it is; only Set My Password sets it. The person is then signed in, with nothing typed twice. The form
+// carries the email as the username and the password as a new one, so the phone offers to keep it against this page
+// (Design 12.5). One question, one primary (9.1); the help gives way to the error at the field (9.6).
+const PW_FLOOR=6;   // the sign-in service takes nothing shorter; the site's own minimum is read from it (pwMin)
+const SP_DEAD='This link has run out, or it has been used already. For a new one, type your email on the next screen and press Reset My Password.',
+  SP_RETRY='This link could not be checked. Try again when this phone has signal.';
+const spDead=e=>/expired-action-code|invalid-action-code|user-disabled|user-not-found/.test(String(e&&e.code||''));
+function vSetPw(){
+  const F=st.form||(st.form={}), e=F.err||{}, busy=F.busy?' disabled':'';
+  let h='<div class="body si">'+siHead()+'<div class="si-main">';
+  if(F.busy==='check') h+='<p class="si-say" role="status">Checking your link…</p>';
+  else if(F.dead) h+='<div class="si-err si-say15" role="alert">'+I.alert+'<span>'+esc(SP_DEAD)+'</span></div><div class="si-g16"></div><button class="btn p" data-act="setpwSignin">Continue</button>';
+  else if(F.retry) h+='<div class="si-err si-say15" role="alert">'+I.alert+'<span>'+esc(SP_RETRY)+'</span></div><div class="si-g16"></div><button class="btn p" data-act="setpwTry">Try Again</button>';
+  else h+='<form id="setpw"><span class="si-lab" style="margin-bottom:0">Setting a password for</span><div class="si-who"><span class="e">'+esc(F.email)+'</span></div>'
+    +'<input type="email" name="username" autocomplete="username" value="'+esc(F.email)+'" hidden>'
+    +'<div class="si-g12"></div><div'+(e.pw?' class="bad"':'')+'><label class="si-lab" for="pw">Choose a password</label>'
+    +'<div class="si-box"><input id="pw" name="password" type="'+(F.show?'text':'password')+'" autocomplete="new-password" value="'+esc(F.pw||'')+'" data-in="pw" aria-describedby="'+(e.pw?'pw-err':'pw-help')+'"'+(e.pw?' aria-invalid="true"':'')+'>'
+    +'<button type="button" class="si-eye" data-act="pwShow" aria-controls="pw" aria-pressed="'+!!F.show+'">'+I.eye+(F.show?'Hide':'Show')+'</button></div>'
+    +(e.pw?siErr('pw-err',e.pw):'<div class="help" id="pw-help">At least '+F.min+' characters.</div>')+'</div>'
+    +'<div class="si-g16"></div><button class="btn p" data-act="setpwGo"'+busy+'>'+(F.busy==='set'?'Setting It…':'Set My Password')+'</button></form>';
+  return h+'</div></div>';
+}
+async function setpwCheck(){
+  const F=st.form; F.busy='check'; F.retry=false; render();
+  try{ const got=await Promise.all([STORE.pwLink(F.code),STORE.pwMin()]); F.email=String(got[0]||''); F.min=got[1]; if(!F.email) F.dead=true; }
+  catch(e){ if(spDead(e)) F.dead=true; else F.retry=true; }
+  F.busy=false; render(); const i=document.getElementById('pw'); if(i) i.focus();
+}
+async function setpwGo(){
+  const F=st.form||{}; if(F.busy||F.dead||F.retry||!F.email) return;
+  const pw=String(F.pw||''), at=()=>{ render(); const i=document.getElementById('pw'); if(i) i.focus(); };
+  F.err={};
+  if(pw.length<F.min){ F.err.pw=pw?'Type at least '+F.min+' characters. This one has '+pw.length+'.':'Type a password.'; return at(); }
+  F.busy='set'; render();
+  try{ await STORE.pwSet(F.code,pw); }
+  catch(e){ F.busy=false; const c=String(e&&e.code||'');
+    if(spDead(e)) F.dead=true;
+    else if(/weak-password|password-does-not-meet/.test(c)) F.err.pw='Type a longer password. This one is too short.';
+    else { const w=signinWhy(e); F.err.pw=w.pw||w.email; }
+    return at(); }
+  // The password is set. Signing in with it needs nothing more typed; if that does not go through, Sign In says why.
+  let me; try{ me=await STORE.signIn(F.email,pw); }
+  catch(e){ const w=signinWhy(e); st.form={email:F.email,step:2,err:{pw:w.pw||w.email}}; return go('signin'); }
+  whoPut({name:me.name,pos:me.pos,pid:me.pid,keep:true}); ls.set('wl_mgr',!!me.mgr);
+  await keepPassword(F.email,pw);
   location.reload();
 }
 async function pwReset(){
@@ -3514,6 +3591,8 @@ app.addEventListener('pointermove',e=>{ if(_lp&&Math.hypot(e.clientX-_lp.x,e.cli
 ['pointerup','pointercancel'].forEach(t=>app.addEventListener(t,()=>{ if(_lp){ clearTimeout(_lp.t); _lp=null; } }));
 app.addEventListener('contextmenu',e=>{ const b=e.target.closest('.bub[data-mine]'); if(!b) return; e.preventDefault(); if(_lp){ clearTimeout(_lp.t); _lp=null; } lpOpen(b.dataset.mine); });
 app.addEventListener('click',e=>{ if(Date.now()-_lpAt<700){ e.stopImmediatePropagation(); e.preventDefault(); } },true);
+app.addEventListener('submit',e=>e.preventDefault());
+app.addEventListener('keydown',e=>{ if(e.key==='Enter'&&st.screen==='setpw'&&e.target&&e.target.id==='pw'){ e.preventDefault(); setpwGo(); } });
 app.addEventListener('keydown',e=>{ if(e.key!=='Enter'||st.screen!=='signin') return; const id=e.target&&e.target.id;
   if(id==='email'){ e.preventDefault(); signinNext(); } else if(id==='pw'){ e.preventDefault(); signinGo(); } });
 app.addEventListener('keydown',e=>{ const b=e.target.closest&&e.target.closest('.bub[data-mine]'); if(b&&(e.key==='Enter'||e.key===' ')){ e.preventDefault(); lpOpen(b.dataset.mine); } });
@@ -5333,6 +5412,9 @@ app.addEventListener('click',async e=>{
   if(a==='pwShow') return pwShow(b);
   if(a==='signinGo') return signinGo();
   if(a==='pwReset') return pwReset();
+  if(a==='setpwGo') return setpwGo();
+  if(a==='setpwTry') return setpwCheck();
+  if(a==='setpwSignin'){ st.form={}; return go('signin'); }
   if(a==='signOut') return signedOutHere('You signed out. Sign in again with your email and password.');
   if(a==='whoPosAgain'){ st.form=null; st.whoBack='me'; return go('whopos'); }
   if(a==='walkLink'){ const S=st.scanFor, p=pointById(b.dataset.id); if(!S||!S.offer||!p) return;
@@ -5512,7 +5594,7 @@ let _soon=0; function sendSoon(){ clearTimeout(_soon); _soon=setTimeout(retry,15
 // into what the desk filed without closing the app (John, 20 Oct 2026). Never redrawn under a sheet, the scanner or a
 // field in use: the new file is kept and the next screen draws it.
 async function siteRefresh(){
-  if(!STORE||st.busy||document.visibilityState==='hidden'||st.screen==='start'||st.screen==='setup'||st.screen==='signin') return;
+  if(!STORE||st.busy||document.visibilityState==='hidden'||st.screen==='start'||st.screen==='setup'||st.screen==='signin'||st.screen==='setpw') return;
   const was=st.site&&st.site.published, wp=st.perms&&st.perms.updated; await Promise.all([loadSite(),loadPerms()]);
   if(!st.site||(st.site.published===was&&(st.perms&&st.perms.updated)===wp)) return;
   jSentPrune();
@@ -6487,7 +6569,7 @@ async function loadMsgs(){
     if(o&&o.format===MS.format&&Array.isArray(o.items)){ st.msgs=o; _mi=null; ls.set('wl_msgs',o); } }catch(e){}
 }
 async function msgRefresh(){
-  if(!STORE||st.busy||document.visibilityState==='hidden'||st.screen==='start'||st.screen==='setup'||st.screen==='signin') return;
+  if(!STORE||st.busy||document.visibilityState==='hidden'||st.screen==='start'||st.screen==='setup'||st.screen==='signin'||st.screen==='setpw') return;
   const was=st.msgs&&st.msgs.updated; await loadMsgs(); msgSentPrune();
   if(!st.msgs||st.msgs.updated===was) return;
   const a=document.activeElement;
@@ -7078,6 +7160,7 @@ async function boot(){
   document.body.className='t-'+theme();
   render();
   if(!STORE){ st.form={link:''}; return go('setup'); }
+  if(_pwCode&&STORE.pwLink){ st.form={code:_pwCode}; _pwCode=''; st.screen='setpw'; return setpwCheck(); }
   if(STORE.needsSignIn&&STORE.needsSignIn()){ st.form={}; return go('signin'); }
   st.account=await STORE.account();
   bootStep(1,'Reading the site details');
@@ -7101,7 +7184,7 @@ const LINK_JOB=new URLSearchParams(location.search).get('job')||'';
 const LINK_FLUSH=new URLSearchParams(location.search).get('flush')||'';
 function flushFromLink(id){
   try{ if(/[?&]flush=/.test(location.search)) history.replaceState(null,'',location.pathname); }catch(e){}
-  if(['start','setup','signin','who','whopos','whotype'].indexOf(st.screen)>=0) return;
+  if(['start','setup','signin','setpw','who','whopos','whotype'].indexOf(st.screen)>=0) return;
   const p=flById(id); if(!p) return toast('That outlet is not on the flush round.');
   st.sheet=false; flState(); go('flush'); flTapOutlet(p); render();
 }
@@ -7109,7 +7192,7 @@ function flushFromLink(id){
 // page's own, so a reload opens Due.
 function jobFromLink(id){
   try{ if(/[?&]job=/.test(location.search)) history.replaceState(null,'',location.pathname); }catch(e){}
-  if(['start','setup','signin','who','whopos','whotype'].indexOf(st.screen)>=0) return;
+  if(['start','setup','signin','setpw','who','whopos','whotype'].indexOf(st.screen)>=0) return;
   const j=jobById(id); if(!j) return toast('That job is no longer on the phone.');
   st.form={id:j.id,prwhy:''}; st.place='due'; st.sheet=canIssue()&&permAsk(j)?'jreview':false; go('job');
 }
