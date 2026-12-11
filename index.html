@@ -1776,16 +1776,20 @@ body.t-li .c-av.lg.ph{border:1px solid var(--border)}
 /* photos: the camera and Sketch are tinted, the camera the wider (21.11); a photo's two controls sit on it */
 .p3 .th{border-radius:12px;font:700 13px Outfit}
 .p3 .th.add,.p3 .th.sk{border:0;background:var(--accentL);color:var(--accentD);font:600 13px Outfit}
-.cfw{display:none}
-.p3 .fphoto .thumbs .th.add{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;font:600 17px Outfit}
+.cfw{display:block}
+.p3 .thumbs .tk .th.add{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-align:center;padding:0 6px;line-height:1.15}
+.p3 .fphoto .thumbs .th.add{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;font:600 17px Outfit;text-align:center;padding:0 8px;line-height:1.15}
 .p3 .fphoto .cfw{display:block}
-.p3 .fphoto .thumbs .th.add svg{width:32px;height:32px}
-.p3 .fphoto .thumbs .th.sk{width:112px;gap:8px;font:600 17px Outfit}
-/* once there is a photo it leads the row, and the camera and Sketch step down beside it */
-.p3 .fphoto.cfp .tk{display:contents}
-.p3 .fphoto.cfp .thumbs .tk .th.add,.p3 .fphoto.cfp .thumbs .th.sk{flex:none;width:88px;height:88px;gap:4px;font:600 13px Outfit}
-.p3 .fphoto.cfp .cfw{display:none}
-.p3 .fphoto.cfp .thumbs .th.add svg{width:24px;height:24px}
+.p3 .fphoto .thumbs .th.add svg,.p3 .fphoto .thumbs .th.sk svg{width:32px;height:32px}
+.p3 .fphoto .thumbs .th.sk{flex:1;width:auto;gap:8px;font:600 17px Outfit}
+/* once there is a photo the photos lead, and the camera, the phone's photos and Sketch step down to one row beneath them */
+.p3 .fphoto.cfp .tk{display:flex}
+.p3 .fphoto.cfp .thumbs .tk .th.add,.p3 .fphoto.cfp .thumbs .th.sk{flex:1;width:auto;height:88px;gap:4px;font:600 13px Outfit}
+.p3 .fphoto.cfp .thumbs .th.add svg,.p3 .fphoto.cfp .thumbs .th.sk svg{width:24px;height:24px}
+/* the icons on one line, whatever the words wrap to */
+.p3 .thumbs .tk .th.add,.p3 .fphoto .thumbs .th.sk{justify-content:flex-start;padding-top:16px}
+.p3 .fphoto .thumbs .tk .th.add,.p3 .fphoto .thumbs .th.sk{padding:20px 8px 16px;height:auto;min-height:120px}
+.p3 .fphoto.cfp .thumbs .tk .th.add,.p3 .fphoto.cfp .thumbs .th.sk{padding:14px 6px 10px;height:auto;min-height:88px}
 .p3 .th .x{top:0;right:0}.p3 .th .mk{bottom:0;right:0}
 .p3 .th .x i,.p3 .th .mk i{border:0;background:var(--white)}
 /* a tick: drawn the same in every theme, as a group's roles are */
@@ -4885,6 +4889,8 @@ function photosField(label,opt,accept,err){
   return '<div class="field"><span class="fl">'+esc(label)+(opt?' <span class="opt-w">(optional)</span>':'')+'</span><div class="thumbs">'
     +F.photos.map((p,i)=>'<div class="th" style="'+(p.url?'background-image:url('+p.url+')':'')+'">'+(p.url?'':esc(extOf(p.file,p.file.name).toUpperCase()))+muBtn(p,'photos',i)+'<button class="x" data-act="photoDel" data-i="'+i+'" aria-label="Remove"><i>'+I.close+'</i></button></div>').join('')
     +'<span class="tk"><label class="th add" aria-label="'+(accept?'Add a file':'Take a photo')+'">'+(accept?I.clip:I.photo+'<span class="cfw">Take a Photo</span>')+'<input type="file" accept="'+(accept||'image/*')+'" '+(accept?'':'capture="environment" ')+'multiple data-file="photos"></label>'
+    // One already on the phone, beside the camera (John, 11 Dec 2026: "why is there take a photo but no upload a photo?").
+    +(accept?'':'<label class="th add" aria-label="Photo from the Phone">'+I.image+'<span class="cfw">Photo from the Phone</span><input type="file" accept="image/*" multiple data-file="photos"></label>')
     +(accept||opt?'':'<button class="th sk" data-act="muSketch" data-l="photos" aria-label="Draw a sketch">'+ICO('pen-line')+'Sketch</button>')+'</span>'
     +'</div>'+(err||'')+'</div>';
 }
@@ -5328,7 +5334,7 @@ app.addEventListener('click',async e=>{
   // the problem and saying it"): Report a Fault opens with the outlet as its place, and sending it comes back to the round,
   // where every clock has kept running.
   if(a==='flFault'){ const p=flById(b.dataset.id); if(!p) return; const f=blank('fault');
-    if(p.point&&pointById(p.point)) f.point=p.point; else f.place=p.name+(p.where?' · '+p.where:'');
+    if(p.point&&pointById(p.point)) f.point=p.point; else if(p.loc&&LOC(p.loc)){ f.loc=p.loc; f.place=LOC(p.loc).name; f.picked=true; }
     f.back='flush'; f.flId=p.id; st.form=f; return go('fault'); }
   if(a==='flBack'){ const p=flById(b.dataset.id); if(!p) return; const F=flState(); F.ed={}; F.editing=null;
     (async()=>{ let c; try{ c=await makeCapture('outletchange',{record:{reg:'waterOutlets',id:p.id},change:{reinstate:true},note:''},[]); }catch(e){ return toast('Nothing was sent. ('+(e.message||e)+')'); }
@@ -6043,7 +6049,8 @@ function flLast(p){
   return {flush:m.ok&&(!f||m.date>=f.date)?{date:m.date,by:'You'}:f, temp:m.temp&&(!t||m.date>=t.date)?Object.assign({date:m.date,by:'You'},m.temp):t};
 }
 function flAge(p){ const l=flLast(p).flush; if(!l||!l.date) return null; const a=new Date(flToday()+'T00:00:00'), b=new Date(l.date+'T00:00:00'); return Math.round((a-b)/864e5); }
-function flDueState(p){ if(p.isolated) return 'iso'; const a=flAge(p); return a==null||a>7?'over':a>=6?'due':'ok'; }
+function flAsked(p){ const k=p&&p.ask; if(!k||!k.at) return null; const m=(st.fl.done||{})[p.id]; return m&&m.at&&m.at>=k.at&&(m.ok||m.temp)?null:k; }
+function flDueState(p){ if(p.isolated) return 'iso'; if(flAsked(p)) return 'over'; const a=flAge(p); return a==null||a>7?'over':a>=6?'due':'ok'; }
 const flAgeWords=a=>a==null?['Never','flushed']:a<=0?['Today','flushed']:a===1?['1 day','ago']:a<14?[a+' days','ago']:[Math.floor(a/7)+' wks','ago'];
 const flShort=iso=>{ const d=new Date(iso+'T00:00:00'); return d.getDate()+' '+MON[d.getMonth()]; };
 function flTempText(t,p){ if(!t) return ''; const k=flKind(p), mix=k==='tmv'||k==='shower';
@@ -6097,6 +6104,7 @@ function flBits(p,now){
   // Isolated (slice FI): grey, its date and reason, never counted late. Back in use: flush it now, said until it is.
   if(p.isolated&&!ph){ stripe='var(--textMuted)'; big='Isolated'; word='since '+flShort(p.isolated.on); bc=''; sub2=esc(p.isolated.why)+(p.isolated.by?' · '+esc(p.isolated.by):''); c2=''; }
   else if(p.back&&!ph&&(!L.flush||L.flush.date<p.back)){ sub2='Back in use '+esc(flShort(p.back))+': flush it and take its temperature'; c2='amb'; }
+  else if(flAsked(p)&&!ph){ big='Again'; word=p.ask.on?'asked '+esc(flShort(p.ask.on)):'asked'; sub2=esc(p.ask.why); c2='bad'; }
   if(ph){
     const ts=flTaps(p), fs=ts.map(t=>[t,flRun(p,t[0])]).filter(x=>flOpenPh(flPh(p,x[1],now)));
     const w=fs.find(x=>flPh(p,x[1],now)==='over')||fs.find(x=>flPh(p,x[1],now)==='done')||fs.find(x=>flPh(p,x[1],now)==='run')||fs[0], wp=flPh(p,w[1],now), t=flRan(w[1],now), b=flBr(p,w[0][0]);
@@ -6241,7 +6249,7 @@ async function flSave(p){
     flush:{start:new Date(t0).toISOString(),stop:new Date(t1).toISOString(),ran:ran,lo:b.lo,hi:b.hi,taps:taps}}),[]); }
   catch(e){ toast('Nothing was sent. ('+(e.message||e)+')'); return; }
   delete F.runs[p.id]; delete F.notes[p.id];
-  F.done[p.id]={date:flToday(),ok:!short,temp:(rd.hot||rd.cold)?{hot:rd.hot!=null?String(rd.hot):'',cold:rd.cold!=null?String(rd.cold):''}:null};
+  F.done[p.id]={date:flToday(),at:new Date().toISOString(),ok:!short,temp:(rd.hot||rd.cold)?{hot:rd.hot!=null?String(rd.hot):'',cold:rd.cold!=null?String(rd.cold):''}:null};
   flKeep(); render();
   toast(p.name+(short?' sent as short.':' sent.'));
   const ok=await send(c); st.outbox=await obAll().catch(()=>st.outbox); if(!ok) toast('Waiting for signal. It sends by itself.');
@@ -6250,7 +6258,7 @@ async function flFlushed(p){
   const F=flState(); let c;
   try{ c=await makeCapture('reading',Object.assign(flRec(p),{note:flNoteOf(p),outcome:'Run and flushed',reading:null,taken:new Date().toISOString()}),[]); }
   catch(e){ toast('Nothing was sent. ('+(e.message||e)+')'); return; }
-  delete F.notes[p.id]; F.done[p.id]={date:flToday(),ok:true,temp:null}; flKeep(); render(); toast(p.name+' sent.');
+  delete F.notes[p.id]; F.done[p.id]={date:flToday(),at:new Date().toISOString(),ok:true,temp:null}; flKeep(); render(); toast(p.name+' sent.');
   const ok=await send(c); st.outbox=await obAll().catch(()=>st.outbox); if(!ok) toast('Waiting for signal. It sends by itself.');
 }
 // A note with no flush ("tap was broken"): sent as a reading that is not a flush, so the desk keeps it on the week.
