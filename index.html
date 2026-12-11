@@ -2129,7 +2129,7 @@ function wlBack(){
   if(st.sheet){ st.sheet=false; render(); return; }
   if(st.screen==='flush'&&F&&(F.open||F.editing)){ F.open=null; F.editing=null; F.ed=null; flKeep(); render(); return; }
   const bk=app.querySelector('.ztop [aria-label="Back"]');
-  if(st.screen!=='due'&&['start','setup','signin','setpw','who','whopos','whotype'].indexOf(st.screen)<0){ if(bk) bk.click(); else go('due'); return; }
+  if(st.screen!=='due'&&['start','setup','signin','setpw','who','whopos','whotype'].indexOf(st.screen)<0){ if(bk) bk.click(); else goBack(); return; }
   if(st.screen==='due'&&Date.now()-_wlLeave>2500){ _wlLeave=Date.now(); toast('Press Back again to leave Waterline.'); return; }
   // Leaving: back past every entry still in hand, and the one under the app.
   try{ const n=_wlDepth+1; _wlDepth=0; history.go(-n); }catch(e){}
@@ -2303,7 +2303,29 @@ async function makeCapture(kind,fields,photos){
 
 // ── Screens ──────────────────────────────────────────────────────────────────────────────────
 const app=document.getElementById('app');
-function go(screen,extra){ st.screen=screen; if(extra) Object.assign(st,extra); hereKeep(); render(); window.scrollTo(0,0); }
+// Back goes to the screen you came from (John, 11 Dec 2026: "every page should obey the back navigation rule"; DEC-0541).
+// Every move between screens is noted: Due, Jobs, Messages and Settings are where a trail starts, so going to one clears it;
+// a screen that goes back by naming the screen it came from takes that step off the trail. A page's back arrow, its Close
+// and the phone's own Back all go one step along it, and to Due only when there is none.
+let _trail=[], _goingBack=false;
+const _formOf={}, TRAIL_ROOTS=['due','jobs','msgs','me'];
+function trailNote(from,to){
+  if(_goingBack||!from||from===to) return;
+  if(TRAIL_ROOTS.indexOf(to)>=0){ _trail=[]; return; }
+  const top=_trail[_trail.length-1];
+  if(top&&top.s===to){ _trail.pop(); return; }
+  if(HERE_OK.indexOf(from)<0) return;   // a form is not gone back to; its own screen is
+  _trail.push({s:from,form:(from==='job'||from==='chat')?_formOf[from]:null,place:st.place});
+  if(_trail.length>12) _trail.shift(); }
+function goBack(){
+  let e=_trail.pop();
+  while(e&&(e.s==='job'&&!(e.form&&jobById(e.form.id)))) e=_trail.pop();
+  st.sheet=false;
+  if(!e){ st.form=null; return go('due'); }
+  _goingBack=true;
+  try{ st.form=e.form||null; if(e.place) st.place=e.place; if(e.s==='flush'){ flState(); flSync(); } go(e.s); if(e.s==='chat') chatBottom(); }
+  finally{ _goingBack=false; } }
+function go(screen,extra){ trailNote(st.screen,screen); st.screen=screen; if(extra) Object.assign(st,extra); hereKeep(); render(); window.scrollTo(0,0); }
 // A refresh opens the screen you were on (DEC-0423; John, 12 Nov 2026): kept for this tab only (sessionStorage), so opening
 // the app afresh still starts on Due. Lists and records come back; a form half filled does not.
 const HERE_OK=['due','jobs','msgs','flush','pest','rounds','walks','me','job','chat'];
@@ -2344,6 +2366,7 @@ function softRender(){
 }
 function render(){
   document.body.className='t-'+theme()+' s-'+st.screen;
+  if((st.screen==='job'||st.screen==='chat')&&st.form) _formOf[st.screen]=st.form;
   if(st.screen!=='job'&&_play.a){ _play.a.pause(); _play={}; }
   // The conversation keeps its place from the foot (P6); a job opened, or a message sent, shows its newest entry.
   const jid=st.screen==='job'&&st.form?st.form.id:'', tw0=app.querySelector('.jb'), twSame=!!tw0&&st.twFor===jid, twY=twSame?tw0.scrollTop:0, twFoot=!!st.twEnd||(twSame&&tw0.scrollTop>0&&tw0.scrollHeight-tw0.scrollTop-tw0.clientHeight<40); st.twEnd=false; st.twFor=jid;
@@ -4099,17 +4122,17 @@ function keepRender(){ if(st.rec) return; const a=document.activeElement, id=a&&
   const n=id&&document.getElementById(id); if(n&&n!==document.activeElement){ n.focus({preventScroll:true}); try{ if(pos!=null) n.setSelectionRange(pos,pos); }catch(x){} } }
 function vMissed(){
   const r=roundById(st.form.id), it=r&&(SITE().due||[]).find(i=>i.round===r.id), w=it&&it.walk;
-  if(!r||!w) return '<div class="body">'+formZone('due','Walk','Nothing Missed','No walks of this round are missed in the site details from the desk.')+'</div>';
+  if(!r||!w) return '<div class="body">'+formZone('home','Walk','Nothing Missed','No walks of this round are missed in the site details from the desk.')+'</div>';
   const f=(k,v)=>'<div class="f"><span class="k">'+k+'</span><span class="v">'+v+'</span></div>';
-  return '<div class="body v1">'+vlTop('due',esc(r.name))+'<div class="jh jh2">'
+  return '<div class="body v1">'+vlTop('home',esc(r.name))+'<div class="jh jh2">'
     +vlNum(w.missed,'Not walked','The last at '+hm(w.lastMissed)+', '+day(w.lastMissed)+'.'+(w.open?' The next is open until '+hm(w.open.end)+'.':''),'urgent',true)
     +(w.open?'<button class="b1" data-act="roundStart" data-id="'+esc(r.id)+'">'+I.scan+walkOpenSay(r.id)+'</button>':'')+WAVE+'</div>'
     +'<div class="list">'+f('Walked by',esc(r.walker||'Not chosen'))+(it.linesDue?f('Its lines','not proven since <span class="n">'+esc(day(it.linesDue))+'</span>'):'')+'</div></div>';
 }
 function vWalkInfo(){
-  const r=roundById(st.form.id); if(!r) return '<div class="body">'+formZone('due','Walk','Walk Not Found','This walk is no longer in the site details from the desk.')+'</div>';
+  const r=roundById(st.form.id); if(!r) return '<div class="body">'+formZone('home','Walk','Walk Not Found','This walk is no longer in the site details from the desk.')+'</div>';
   const t=hm(st.form.from), to=nextTime(r,t), f=(k,v)=>'<div class="f"><span class="k">'+k+'</span><span class="v">'+v+'</span></div>';
-  return '<div class="body v1">'+vlTop('due','Opens at '+esc(t))+'<div class="jh jh2"><h1>'+esc(r.name)+', <span class="n">'+esc(t)+'</span></h1>'
+  return '<div class="body v1">'+vlTop('home','Opens at '+esc(t))+'<div class="jh jh2"><h1>'+esc(r.name)+', <span class="n">'+esc(t)+'</span></h1>'
     +'<p class="jn2">Opens at '+esc(t)+'.</p>'+WAVE+'</div>'
     +'<div class="list">'+f('Open','<span class="n">'+esc(t)+'</span> to <span class="n">'+esc(to)+'</span>')+f('Points','<span class="n">'+(r.points||[]).length+'</span>')
     +f('Proves',esc(plural((r.lines||[]).length,'line'))+'<span class="sub">'+esc((r.lines||[]).join(', '))+'</span>')+f('Walked by',esc(r.walker||'Not chosen'))+'</div></div>';
@@ -4588,7 +4611,7 @@ function walkMissSay(L){ const by=[]; L.forEach(j=>{ const m=/^(.*?)\s*(\d\d:\d\
 function vWalks(){
   st.place='due';
   const W=walkSplit(), t=st.walksTab||'due', last=W.done[0], lw=last&&last.walk;
-  let h='<div class="body v1">'+vlTop('due','Due')+'<div class="jh jh2"><h1>'+esc(GROUP('fire-walks'))+'</h1>'
+  let h='<div class="body v1">'+vlTop('home','Due')+'<div class="jh jh2"><h1>'+esc(GROUP('fire-walks'))+'</h1>'
     +'<p class="jn2">'+(last?'Last: '+esc(last.title)+', '+esc(dayWord(Date.parse(last.due)).toLowerCase().replace(/^(mon|tue|wed|thu|fri|sat|sun)/,s=>s[0].toUpperCase()+s.slice(1)))+', signed by '+esc(youOr(lw?lw.by:(last.done||{}).by))+' at '+hm(lw?lw.at:(last.done||{}).at)+'.':'No walk filed in the last '+doneDays()+' days.')+'</p>'
     +'<div class="sw" role="tablist">'+[['due','Due Today',W.due.length],['done','Done',W.done.length+W.sent.length],['missed','Missed',W.missed.length]].map(x=>'<button role="tab" class="'+(t===x[0]?'on':'')+'" data-act="walksTab" data-v="'+x[0]+'" aria-selected="'+(t===x[0])+'"><span class="n">'+SMK(x[0]==='missed'?'miss':x[0])+x[2]+'</span>'+x[1]+'</button>').join('')+'</div>'+WAVE+'</div>';
   if(t==='done'){ const n=W.sent.length+W.done.length; h+=vGrp('Done, last '+doneDays()+' days',n)+(n?'<div class="list">'+W.sent.map(x=>walkRowP(x,'sent')).join('')+W.done.map(j=>walkRowP(j,'done')).join('')+'</div>':'<p class="para">No walk filed in the last '+doneDays()+' days.</p>'); }
@@ -5301,7 +5324,8 @@ app.addEventListener('click',async e=>{
     if(b.closest('.mbar.w')) return st.screen==='job'?jobSend('note'):chatSend();
     return st.rec?recStop():recStart(true); }
   if((b.getAttribute('aria-label')==='Back'||(a==='sheetClose'&&st.sheet==='jdone'))&&leaveAsk({act:a,label:b.getAttribute('aria-label')})) return;
-  if(a==='home'||a==='due'){ st.form=null; st.sheet=false; return go('due'); }
+  if(a==='home'){ st.form=null; return goBack(); }
+  if(a==='due'){ st.form=null; st.sheet=false; return go('due'); }
   if(a==='me'){ st.form=null; st.sheet=false; return go('me'); }
   if(a==='whosin'){ st.sheet='whosin'; render(); const c=app.querySelector('.sheet [data-act="sheetClose"]'); if(c) c.focus(); return; }
   if(a==='sheet'){ st.sheet=true; render(); const v=app.querySelector('.sheet .verb'); if(v) v.focus(); return; }
@@ -5886,7 +5910,7 @@ function peAct(a,b){
   const P=peState(), id=b.dataset.id, D=P.d||(P.d={});
   const d=id?peAll().find(x=>x.id===id):null;
   if(a==='pest'){ st.sheet=false; if(st.form&&st.form.back==='pest') st.form=null; return go('pest'); }
-  if(a==='pestLeave'){ if(P.caseId){ peSwap(); peKeep(); render(); return window.scrollTo(0,0); } return go('due'); }
+  if(a==='pestLeave'){ if(P.caseId){ peSwap(); peKeep(); render(); return window.scrollTo(0,0); } return goBack(); }
   if(a==='pestRow'){ P.open=P.open===id?'':id; P.d={}; P.changing=''; P.editing=''; P.ask=null; peKeep(); render();
     if(P.open){ const r=app.querySelector('.r[data-act="pestRow"][data-id="'+CSS.escape(id)+'"]'); if(r) r.scrollIntoView({block:'start',behavior:'instant'}); } return; }
   if(a==='pestClear'){ peSaveDev(id,{c:'C'}); return; }
