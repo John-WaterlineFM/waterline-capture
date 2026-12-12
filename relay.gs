@@ -48,7 +48,13 @@ function doPost(e){
     const w = whoIs(b, ws);
     if(w.no) return out(w.no);
     // Who the signed-in account is, as the desk lists them (DEC-0408).
-    if(b.op === 'me') return out(w.who ? {ok:true, pid:w.who.pid, name:w.who.name, pos:w.who.pos, mgr:!!w.p.mgr} : {ok:false, code:'signin', why:'This phone is not signed in.'});
+    if(b.op === 'me') return out(w.who ? {ok:true, pid:w.who.pid, name:w.who.name, pos:w.who.pos, mgr:!!w.p.mgr, lang:langs()[w.who.pid] || 'en'} : {ok:false, code:'signin', why:'This phone is not signed in.'});
+    // The person's language, kept with their sign-in so it follows them to any phone (DEC-0510 rule 5).
+    if(b.op === 'lang'){
+      if(!w.who) return out({ok:false, code:'signin', why:'This phone is not signed in.'});
+      if(LANGS.indexOf(String(b.lang)) < 0) return out({ok:false, code:'bad', why:'That is not one of the site’s languages.'});
+      return out(langKeep(w.who.pid, String(b.lang)) ? {ok:true} : {ok:false, code:'busy', why:'The site is busy. Try again.'});
+    }
     if(b.op === 'add'){
       const m = /^Inbox\/([A-Za-z0-9._-]{1,120})$/.exec(String(b.path || ''));
       if(!m) return out({ok:false, code:'bad', why:'Only a file in the Inbox folder can be added.'});
@@ -202,6 +208,14 @@ function whoIs(b, ws){
     return {no:{ok:false, code:'signin', why:'This site now signs each person in. Sign in with your email.'}};
   }
   return {no:{ok:false, code:'refused', why:'This phone is not signed in to this site. Sign in with your email.'}};
+}
+// Each person's language, by their id on the site's list. English is the default and is not kept.
+const LANGS = ['en', 'uk', 'pt-BR', 'pl'];
+function langs(){ try{ return JSON.parse(PROPS.getProperty('LANGS') || '{}'); }catch(e){ return {}; } }
+function langKeep(pid, lang){
+  const lock = LockService.getScriptLock(); if(!lock.tryLock(10000)) return false;
+  try{ const o = langs(); if(lang === 'en') delete o[pid]; else o[pid] = lang; PROPS.setProperty('LANGS', JSON.stringify(o)); return true; }
+  finally { lock.releaseLock(); }
 }
 // When each person last signed in, and on what, for the desk: written when it is new, or once a day.
 function seenKeep(ws, p, ua){
