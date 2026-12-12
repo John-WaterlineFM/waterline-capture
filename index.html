@@ -3880,8 +3880,8 @@ function t5FinQs(j){ return T5().finish.filter(f=>!f.when||(f.when==='electricit
 
 // ---- Finish: its shared parts (the checks, the signature, the top row) ----
 function finParts(){ const F=st.form, j=jobById(F.id); if(!j) return null; const D=F.fin, qs=t5FinQs(j); F.dphotos=F.dphotos||[]; D.marks=D.marks||{};
-  const M=D.marks, nw=t5FinNew(j), err=D.tried?t5FinWhy(j):'';
-  const checks='<ol class="pgq">'+qs.map((f,i)=>{ const on=!!M[f.id]; return '<li><button class="pgr'+(on?' on':'')+'" role="checkbox" aria-checked="'+on+'" data-id="'+esc(f.id)+'"><span class="pn">'+(on?I.tick:'')+'</span><b>'+esc(t5Sure(f))+'</b></button></li>'; }).join('')+'</ol><p class="pgc pgd" aria-live="polite" style="margin-top:8px">'+t5FinSay(qs,M)+'</p>'
+  const M=D.marks, nw=t5FinNew(j), clr=D.tried&&t5FinClear(j), err=D.tried&&!clr?t5FinWhy(j):'';
+  const checks='<ol class="pgq">'+qs.map((f,i)=>{ const on=!!M[f.id]; return '<li><button class="pgr'+(on?' on':'')+'" role="checkbox" aria-checked="'+on+'" data-id="'+esc(f.id)+'"><span class="pn">'+(on?I.tick:'')+'</span><b>'+esc(t5Sure(f))+'</b></button>'+(clr&&f.id==='f-clear'?'<div class="help err" id="t5clear" role="alert" style="margin:-6px 0 12px 36px;font-weight:600">'+esc(T5_CLEAR)+'</div>':'')+'</li>'; }).join('')+'</ol>'+(clr?'':'<p class="pgc pgd" aria-live="polite" style="margin-top:8px">'+t5FinSay(qs,M)+'</p>')
     +(nw?'<div class="fq"><label for="t5found">'+esc(nw.askQ)+'</label><textarea id="t5found" data-in="t5found">'+esc(F.t5found||'')+'</textarea></div>':'');
   const sig='<div class="fsig"><canvas id="t5sig" role="img" aria-label="Sign with your finger"></canvas><span class="fx" aria-hidden="true">'+I.close+'</span><span class="who">'+esc((st.walker||'')+(D.strokes.length?' · '+hm(D.at||new Date().toISOString()):''))+'</span>'
     +(D.strokes.length?'<button class="clr" data-act="t5SigClear">Clear</button>':'<span class="fhint">Sign with your finger</span>')+'</div>';
@@ -3900,12 +3900,16 @@ function vFinish(){ const P=finParts(); if(!P) return ''; const F=P.F, j=P.j, ph
 const t5FinSay=(qs,M)=>{ const n=qs.filter(f=>M[f.id]).length; return n===qs.length?'All '+n+' marked.':n+' of '+qs.length+' marked. The FM will see which.'; };
 // The line whose unmarked state asks a question ("What did you find?"), once anything is marked or Sign was pressed.
 function t5FinNew(j){ const D=st.form.fin, M=D.marks||{}; if(!D.tried&&!Object.keys(M).length) return null; return t5FinQs(j).find(f=>f.ask&&!M[f.id])||null; }
+// A job with an active permit cannot be finished until the work area is marked clear (DEC-0544 rule 3); the permit closes on it.
+const T5_CLEAR='The permit cannot close until it is. If it is not clear, go back.';
+const t5FinClear=j=>!((st.form.fin.marks||{})['f-clear'])&&jPerms(j).some(p=>p.state==='Active');
 function t5FinWhy(j){ const D=st.form.fin;
+  if(t5FinClear(j)) return T5_CLEAR;
   if(t5FinNew(j)&&!String(st.form.t5found||'').trim()) return 'Say what you found.';
   if(!D.strokes.length) return 'Sign with your finger.'; return ''; }
 // Mark Done's list bound to the one slide-to-mark binding; the sheet is redrawn only when "What did you find?" must open or close.
 function t5FinBind(){ const F=st.form, D=F&&F.fin, j=F&&jobById(F.id), L=app.querySelector('.tf .pgq'); if(!D||!j||!L) return; D.marks=D.marks||{}; const qs=t5FinQs(j);
-  t5MarkBind(L,D.marks,()=>t5FinSay(qs,D.marks),()=>{ const open=!!app.querySelector('#t5found'), want=!!t5FinNew(j); if(open===want) return;
+  t5MarkBind(L,D.marks,()=>t5FinSay(qs,D.marks),()=>{ const open=!!app.querySelector('#t5found'), want=!!t5FinNew(j); if(open===want&&!!app.querySelector('#t5clear')===!!(D.tried&&t5FinClear(j))) return;
     const f=document.activeElement, fid=f&&f.classList&&f.classList.contains('pgr')?f.dataset.id:'', y=app.querySelector('.tf').scrollTop; render();
     const t=app.querySelector('.tf'); if(t){ t.scrollTop=y; const n=fid&&t.querySelector('.pgr[data-id="'+fid+'"]'); if(n) n.focus({preventScroll:true}); } }); }
 // The signature pad: strokes kept in the form so a redraw keeps them, drawn again on each render.
