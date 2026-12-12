@@ -2839,8 +2839,9 @@ function vDue(){
     h+=hd(vlNum(hm(lead.from),r.name,(nowW?'Open until ':'Opens '+hm(lead.from)+', until ')+hm(lead.to)+' · '+plural(n,'point'))
       +'<button class="b1" data-act="walkStart" data-id="'+esc(r.id+'|'+lead.from)+'">'+I.scan+walkOpenSay(r.id)+'</button>');
   } else if(!D.over.length&&!D.today.length&&!D.soon.length&&!D.mine.length&&jobsAll().length){
-    const W=jobsAll(), nb=W.filter(nobody).length;
-    h+=hd(vlNum(W.length,W.length===1?'Job waiting in your groups':'Jobs waiting in your groups','None given to you'+(nb?' · '+nb+' with nobody on '+(nb===1?'it':'them'):'')));
+    // Nobody has given this person anything: that is said first; how many wait is said once, on the list below (DEC-0546).
+    const W=jobsAll(), FL=[['urgent','urgent'],['asap','as soon as possible'],['week','this week']].map(l=>[W.filter(j=>vLvl(j)===l[0]).length,l[1]]).find(l=>l[0]);   // the highest flag there is
+    h+=hd('<p class="vzw"><b>No jobs given to you</b><span>'+(FL?FL[0]+' in your groups '+(FL[0]===1?'is':'are')+' flagged '+FL[1]:'None in your groups is flagged')+'</span></p>');
     return end(h+waitLine()+walkCarry()+dueWaiting()+walksFoot());
   } else {
     const n=D.over.length, all=n+D.today.length+D.soon.length+D.mine.length;
@@ -2870,7 +2871,7 @@ function vDue(){
 // still 60 jobs waiting. we need to show what they have and whats waiting to do"): the first three, flagged then oldest, and
 // the way to the rest. The FM's Due is the site's overdue lines, so it is not shown there.
 function dueWaiting(){ const W=jobsAll(); if(!W.length||isFM(myPos())) return ''; const t=j=>Date.parse(j.raised)||0, L=W.slice().sort((a,b)=>flagRank(a)-flagRank(b)||t(a)-t(b)).slice(0,3);
-  return vSec('Waiting in your groups',W.length,L.map(j=>vlRow(j,'')).join('')+(W.length>3?'<button class="vmore" data-act="jobs">All '+W.length+' jobs</button>':''),''); }
+  return vSec('Waiting in your groups',W.length,L.map(j=>vlRow(j,'')).join('')+(W.length>3?'<button class="vmore" data-act="jobs">See all the jobs</button>':''),''); }
 // Lines in their categories: one row each with its count and its oldest, red count first (DEC-0252 rule 3, DEC-0254
 // words); the open one is a stone band with each line's own tier dashed down its edge (DEC-0140). Evidence state and
 // last checked are not in the site file yet (the desk's next slice), so a line row does not claim either.
@@ -3418,7 +3419,7 @@ function vJob(){
   // Who is on it shows only when someone is; with nobody, only the control that assigns, for whoever may (DEC-0334).
   const people=(hs.length||pA.length||S0.canAsg)?'<div class="people">'+(hs.length||pA.length?'<span class="lab">On it</span>':'')+'<span class="who">'+esc(whoL.join(', '))+(pa&&(pa.sending||pa.waiting)?'<span class="sub">'+esc(pa.sending?'Sending':'Not sent yet, no signal')+'</span>':'')+'</span>'
     +(S0.canAsg?'<button class="tbtn" data-act="jobAssign" aria-label="'+(whoL.length?'Change who is on this job':'Give this job to someone')+'">'+(whoL.length?'Change':'Assign')+'</button>':'')+'</div>':'';
-  return '<div class="jb">'+top+hero+zone+strip+pnc+people+'<div class="tw"><div class="thr">'+jThread(j,pend,inStrip)+'</div></div>'+msgBar({job:true,id:'jnote',key:'note',val:F.note,ph:'Message',label:'Write on this job, as '+F.kind,
+  return '<div class="jb">'+top+hero+zone+strip+pnc+people+'<div class="tw"><div class="thr">'+jThread(j,pend,inStrip)+'</div></div>'+msgBar({job:true,id:'jnote',key:'note',val:F.note,ph:'Add a job note',label:'Add a job note, as '+F.kind,
     kind:'<button class="ktag'+(F.kind==='Note'?' k0':'')+'" data-act="jkinds" aria-haspopup="dialog" aria-controls="jnote" aria-label="'+(F.kind==='Note'?'Kind of entry: none. Choose one':'Kind of entry: '+esc(F.kind)+'. Change it')+'">'+esc(F.kind==='Note'?'Kind':F.kind)+I.down+'</button>'})+'</div>';
 }
 // Record a Visit on an insect case (DEC-0478 rule 3, DEC-0480 rule 2): what was done, what was found, and the next
