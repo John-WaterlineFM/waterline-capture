@@ -9653,7 +9653,12 @@ function langSheet(){ return '<div class="scrim" data-act="sheetClose"></div><di
   +wlLangs().map(l=>'<button class="opt'+(l.id===WL_LANG.id?' on':'')+'" role="radio" aria-checked="'+(l.id===WL_LANG.id)+'" data-act="langPick" data-v="'+l.id+'" lang="'+l.id+'"><span class="rad"></span>'+langFlag(l.id)+'<span class="m">'+l.name+'</span></button>').join('')+'</div><div style="height:24px"></div></div>'; }
 async function langPick(k){ if(k===WL_LANG.id||!wlLangs().some(l=>l.id===k)){ st.sheet=false; return render(); }
   ls.set('wl_lang',k); if(STORE&&STORE.acct&&STORE.acct()) ls.set('wl_langSend',k);
-  await Promise.race([langSend(),new Promise(ok=>setTimeout(ok,2500))]); st.sheet=false; location.reload(); }
+  // The page opens again in the new language at once, on its opening screen in that language, so the wait says what it is
+  // (John, 15 Dec 2026). The choice goes to the relay as the page opens (langTake), not before.
+  const L=WL_LANGS.find(l=>l.id===k), O=WL_SAY[k]||{}, w=n=>O[n]&&O[n][0]===WL_WORDS[n]?O[n][1]:WL_WORDS[n];
+  st.sheet=false; st.screen='start'; st.boot={n:1,of:3,say:w('opening')}; document.documentElement.lang=k; app.innerHTML=vStart();
+  const e=app.querySelector('.splash .eb'); if(e) e.innerHTML=esc(w('opening_step'))+' <span class="n bn">1</span> '+wlFill(w('of'),['<span class="n">3</span>'],L);
+  requestAnimationFrame(()=>setTimeout(()=>location.reload(),50)); }
 // Settings: the site's logo large (DEC-0303 rule 1), the theme for everyone (rule 4), who you are, here only (DEC-0302),
 // each changed on its own, and values with no paragraphs (DEC-0367).
 function vMe(){
