@@ -7324,7 +7324,12 @@ function relayStore(){
   };
   return {
     acct:()=>!!r.acct, needsSignIn:()=>!r.acct&&!r.code,
-    config:()=>post({op:'config'}),
+    // The sign-in service's public settings, kept on this phone so opening never waits for them (DEC-0548 rule 2), and
+    // asked for again behind each open, so a change reaches the next one.
+    config:()=>{ const K='wl_cfg'; let kept=null; try{ kept=JSON.parse(localStorage.getItem(K)||'null'); }catch(e){}
+      const get=post({op:'config'}).then(c=>{ try{ localStorage.setItem(K,JSON.stringify({url:r.url,c:c})); }catch(e){} return c; });
+      if(kept&&kept.url===r.url&&kept.c&&kept.c.config){ get.catch(()=>{}); return Promise.resolve(kept.c); }
+      return get; },
     // Signs the person in with Google, then asks the relay who they are on the site's list (DEC-0408).
     signIn:async(email,pw)=>{ const a=await fbAuth(); await a.signInWithEmailAndPassword(email,pw);
       const was=r; r={url:r.url,acct:true};
@@ -7632,12 +7637,14 @@ async function send(c){
     await keep(c); return false; }
   await obDel(c.id).catch(()=>{}); return true;
 }
+// What waits goes behind whatever the person is doing (DEC-0548 rule 1): its own flag, so the Send buttons stay live and
+// a message sent meanwhile goes. A record sent twice at once lands once: the second answers "exists".
 async function sendKept(){
-  if(st.busy) return; st.busy=true;
-  const all=await obAll().catch(()=>[]); let n=0;
-  for(const c of all){ if(st.sending&&st.sending.has(c.id)) continue; if(await send(c)) n++; }
-  st.outbox=await obAll().catch(()=>st.outbox); st.busy=false;
-  return n;
+  if(st.flushing) return 0; st.flushing=true;
+  try{ const all=await obAll().catch(()=>[]); let n=0;
+    for(const c of all){ if(st.sending&&st.sending.has(c.id)) continue; if(await send(c)) n++; }
+    st.outbox=await obAll().catch(()=>st.outbox); return n; }
+  finally{ st.flushing=false; }
 }
 
 // ── Building a capture record (WFM_CAPTURE_SHAPE, read by the desk's wfmCaptureRead) ──────────
@@ -8349,7 +8356,8 @@ async function phLoad(names){
   const want=[...new Set(names)].filter(n=>n&&!_ph[n]); if(!want.length) return;
   want.forEach(n=>{ _ph[n]='loading'; });
   let got=0;
-  for(const n of want){
+  // Four at a time (DEC-0548 rule 3): each is one trip to the relay, and one after another a job's fourth came at 8 s.
+  const one=async n=>{
     let t=await phGet(n).catch(()=>null), gone=false;
     if(!t){ try{ t=await STORE.read(WFM_SITE_SHAPE.folder+'/'+WFM_SITE_SHAPE.photos.folder+'/'+n); gone=t==null; if(t) phPut(n,t).catch(()=>{}); }
       catch(e){ gone=e&&(e.code==='bad'||e.code==='refused'); } }
@@ -8357,7 +8365,8 @@ async function phLoad(names){
     if(t){ _ph[n]=t.indexOf('data:')===0?t:'data:'+WFM_SITE_SHAPE.photos.type+';base64,'+t; got++; }
     else if(gone){ _ph[n]='missing'; got++; }
     else delete _ph[n];   // no signal: tried again on the next screen
-  }
+  };
+  const q=want.slice(); await Promise.all(Array.from({length:Math.min(4,q.length)},async()=>{ while(q.length) await one(q.shift()); }));
   if(got&&['job','jobs','msgs','chat','replies','chatinfo'].indexOf(st.screen)>=0) keepRender();
 }
 function phImg(n,cls,alt,j){ const s=_ph[n];
@@ -11055,8 +11064,8 @@ let _soon=0; function sendSoon(){ clearTimeout(_soon); _soon=setTimeout(retry,15
 // field in use: the new file is kept and the next screen draws it.
 async function siteRefresh(){
   if(!STORE||st.busy||document.visibilityState==='hidden'||st.screen==='start'||st.screen==='setup'||st.screen==='signin'||st.screen==='setpw') return;
-  const was=st.site&&st.site.published, wp=st.perms&&st.perms.updated; await Promise.all([loadSite(),loadPerms()]);
-  if(!st.site||(st.site.published===was&&(st.perms&&st.perms.updated)===wp)) return;
+  const was=st.site&&st.site.published, wp=st.perms&&st.perms.updated, we=st.siteErr; await Promise.all([loadSite(),loadPerms()]);
+  if(!st.site||(st.site.published===was&&(st.perms&&st.perms.updated)===wp&&st.siteErr===we)) return;
   jSentPrune();
   const a=document.activeElement;
   if(st.sheet||st.scanFor||st.rec||st.pv||(st.form&&st.form.voice)||(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return;
@@ -12611,15 +12620,15 @@ app.addEventListener('pointermove',e=>{ if(_clp&&Math.hypot(e.clientX-_clp.x,e.c
 app.addEventListener('contextmenu',e=>{ const b=e.target.closest('.c-b[data-sw]'); if(!b||!st.form) return; e.preventDefault(); if(_clp){ clearTimeout(_clp.t); _clp=null; } cmOpen(b.dataset.sw); });
 async function home(){
   st.outbox=await obAll().catch(()=>st.outbox);
-  if(st.outbox.length&&navigator.onLine!==false) await sendKept();
   jSentPrune(); phPrune().catch(()=>{});
   if(st.screen==='start') bootStep(3,tx('ready'));
   const walk=ls.get('wl_walk',null);
   // A kept walk with nothing in it is let go; one paused waits on Due; only one still running when the phone closed the
   // page opens again on it (DEC-0380 rules 2 and 3).
   if(walk&&(!walk.started||walkEmpty(walk))) ls.del('wl_walk');
-  else if(walk&&walk.round&&roundById(walk.round)&&!walk.paused){ st.form=Object.assign({unscanned:[],ans:{},photos:[]},walk); return go('walk'); }
-  go('due');
+  else if(walk&&walk.round&&roundById(walk.round)&&!walk.paused){ st.form=Object.assign({unscanned:[],ans:{},photos:[]},walk); go('walk'); return retry(); }
+  // What waits to send goes once the screen is up (DEC-0548 rule 1); Sent says when it has.
+  go('due'); retry();
 }
 async function boot(){
   document.body.className='t-'+theme();
@@ -12629,7 +12638,13 @@ async function boot(){
   if(STORE.needsSignIn&&STORE.needsSignIn()){ st.form={}; return go('signin'); }
   st.account=await STORE.account();
   bootStep(1,tx('reading_the_site_details'));
-  await Promise.all([loadSite(),loadMsgs(),loadPerms()]); msgSentPrune();
+  // Opened again (DEC-0548 rule 2): the copy kept from the last open shows at once, and the desk's newest takes its place
+  // when the relay answers (siteRefresh and msgRefresh, as soon as the first screen is up). The first open on a phone,
+  // and one from an alert's link, wait for the desk: an alert is about something the kept copy may not have yet.
+  const kept=ls.get('wl_site',null), quick=!LINK_JOB&&!LINK_FLUSH&&!!kept&&kept.format===WFM_SITE_SHAPE.format&&!(Number(kept.version)>WFM_SITE_SHAPE.version);
+  if(quick){ st.site=kept; const kp=ls.get('wl_perms',null); if(kp&&Array.isArray(kp.items)) st.perms=kp;
+    (function fresh(){ if(st.screen==='start') return setTimeout(fresh,50); siteRefresh(); msgRefresh(); })(); }
+  else { await Promise.all([loadSite(),loadMsgs(),loadPerms()]); msgSentPrune(); }
   bootStep(2,tx('checking_what_is_waiting_to_send'));
   const acct=!!(STORE.acct&&STORE.acct()), meNow=()=>STORE.ask({op:'me'}).then(me=>{ whoPut({name:me.name,pos:me.pos,pid:me.pid,keep:true}); ls.set('wl_mgr',!!me.mgr); langFrom(me); return me; });
   if(acct&&!whoGet()) await meNow().catch(()=>{});

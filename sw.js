@@ -1,6 +1,7 @@
 // Keeps the phone page itself on the phone, so it opens with no signal (Work 015 P2; DEC-0287 rule 3).
-// Network first: a fresh page whenever there is signal, the kept copy when there is none. Only this
-// site's own files are kept; the relay (Google) and captures are never cached here.
+// The kept copy first, always (DEC-0548 rule 4): the page opens from the phone at once, signal or none, and a fresh copy
+// is fetched behind it for the next open. A page not kept yet comes from the network. Only this site's own files are
+// kept; the relay (Google) and captures are never cached here.
 const KEEP = 'waterline-phone-8';
 // The scanner's libraries (slice SP), pinned by version so a kept copy never goes stale: kept apart from the page's
 // own files, fetched with CORS so a failure is never kept, and served from the phone once kept.
@@ -22,8 +23,11 @@ self.addEventListener('fetch', e => {
     return;
   }
   if (e.request.method !== 'GET' || u.origin !== location.origin) return;
-  e.respondWith(fetch(e.request).then(r => { if (r.ok) { const c = r.clone(); caches.open(KEEP).then(k => k.put(e.request, c)); } return r; })
-    .catch(() => caches.match(e.request, { ignoreSearch: true }).then(r => r || caches.match('index.html'))));
+  // Kept under its address without the query (?job=, ?flush=, ?relay=), so one copy of the page serves every link.
+  const key = u.search ? new Request(u.origin + u.pathname) : e.request;
+  const net = fetch(e.request).then(r => { if (r.ok) { const c = r.clone(); return caches.open(KEEP).then(k => k.put(key, c)).then(() => r, () => r); } return r; });
+  e.waitUntil(net.catch(() => {}));
+  e.respondWith(caches.match(e.request, { ignoreSearch: true }).then(hit => hit || net.catch(() => caches.match('index.html'))));
 });
 // Alerts (DEC-0344): shown when one arrives with the app closed; a tap opens the app, or brings it forward if it is open.
 // The badge is the Waterline mark, white on clear, as the alerts test's (Android draws it from its shape only).
